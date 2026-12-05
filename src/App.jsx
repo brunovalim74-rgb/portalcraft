@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
-import { ContactShadows, Environment, Grid, OrbitControls } from '@react-three/drei'
+import { ContactShadows, Environment, Grid, OrbitControls, TransformControls } from '@react-three/drei'
 import * as THREE from 'three'
 import {
   Box, ChevronDown, CircleHelp, Copy, Download, Eye, EyeOff, FilePlus2,
@@ -27,14 +27,15 @@ function makeId() {
   return globalThis.crypto?.randomUUID?.() ?? `piece-${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
-function Piece({ piece, selected, onSelect }) {
+function Piece({ piece, selected, onSelect, transformMode, onTransformEnd }) {
+  const groupRef = useRef()
   const info = materialInfo[piece.material] ?? materialInfo.bamboo
   const [x, y, z] = piece.position
   const [rx, ry, rz] = piece.rotation
-  const isRope = piece.material === 'rope'
   const radius = piece.diameter / 2
-  return (
+  const geometry = (
     <group
+      ref={groupRef}
       position={[x, y, z]}
       rotation={[rx, ry, rz]}
       onClick={(event) => { event.stopPropagation(); onSelect(piece.id) }}
@@ -44,7 +45,8 @@ function Piece({ piece, selected, onSelect }) {
         <meshStandardMaterial color={selected ? '#e6b94f' : info.color} roughness={info.roughness} />
       </mesh>
       {piece.material === 'bamboo' && Array.from({ length: Math.max(1, Math.floor(piece.length / 0.55)) }, (_, i) => {
-        const yy = -piece.length / 2 + (i + 1) * (piece.length / (Math.floor(piece.length / 0.55) + 1))
+        const segments = Math.floor(piece.length / 0.55)
+        const yy = -piece.length / 2 + (i + 1) * (piece.length / (segments + 1))
         return (
           <mesh key={i} position={[0, yy, 0]} castShadow>
             <torusGeometry args={[radius * 1.015, Math.max(0.006, radius * 0.07), 6, 20]} />
@@ -60,9 +62,14 @@ function Piece({ piece, selected, onSelect }) {
       )}
     </group>
   )
+  return selected ? (
+    <TransformControls mode={transformMode} onMouseUp={() => onTransformEnd(piece.id, groupRef.current)}>
+      {geometry}
+    </TransformControls>
+  ) : geometry
 }
 
-function Scene({ pieces, selectedId, setSelectedId, showGrid }) {
+function Scene({ pieces, selectedId, setSelectedId, showGrid, transformMode, onTransformEnd }) {
   return (
     <>
       <color attach="background" args={['#dce4e8']} />
@@ -75,7 +82,14 @@ function Scene({ pieces, selectedId, setSelectedId, showGrid }) {
       </mesh>
       {showGrid && <Grid args={[30, 30]} cellSize={1} cellThickness={0.6} cellColor="#9aa9a8" sectionSize={5} sectionThickness={1.1} sectionColor="#71818a" fadeDistance={45} infiniteGrid />}
       {pieces.map(piece => (
-        <Piece key={piece.id} piece={piece} selected={selectedId === piece.id} onSelect={setSelectedId} />
+        <Piece
+          key={piece.id}
+          piece={piece}
+          selected={selectedId === piece.id}
+          onSelect={setSelectedId}
+          transformMode={transformMode}
+          onTransformEnd={onTransformEnd}
+        />
       ))}
       <ContactShadows position={[0, 0, 0]} opacity={0.3} scale={18} blur={2.5} far={8} />
       <OrbitControls makeDefault target={[0, 1.5, 0]} minDistance={2} maxDistance={35} maxPolarAngle={Math.PI / 2 - 0.04} />
@@ -98,11 +112,19 @@ export default function App() {
   const [selectedId, setSelectedId] = useState('bamboo-left')
   const [projectName, setProjectName] = useState('Meu primeiro portal')
   const [showGrid, setShowGrid] = useState(true)
+  const [transformMode, setTransformMode] = useState('translate')
   const [savedAt, setSavedAt] = useState('')
   const [notice, setNotice] = useState('Bem-vindo ao PortalCraft')
   const fileRef = useRef(null)
   const selected = pieces.find(piece => piece.id === selectedId) ?? null
   const totalLength = useMemo(() => pieces.reduce((sum, piece) => sum + piece.length, 0), [pieces])
+
+  const commitTransform = useCallback((id, object) => {
+    if (!object) return
+    const position = object.position.toArray()
+    const rotation = object.rotation.toArray().slice(0, 3)
+    setPieces(current => current.map(piece => piece.id === id ? { ...piece, position, rotation } : piece))
+  }, [])
 
   const updateSelected = useCallback((key, value) => {
     if (!selectedId) return
@@ -253,12 +275,15 @@ export default function App() {
           <div className="viewport-toolbar">
             <div className="view-label"><span className="live-dot"/> CENA 3D <span className="divider-dot">/</span> PERSPECTIVA</div>
             <div className="view-tools">
+              <button className={transformMode === 'translate' ? 'tool-active' : ''} title="Mover peça" onClick={() => setTransformMode('translate')}><Move3D size={16}/></button>
+              <button className={transformMode === 'rotate' ? 'tool-active' : ''} title="Rotacionar peça" onClick={() => setTransformMode('rotate')}><Rotate3D size={16}/></button>
+              <button className={transformMode === 'scale' ? 'tool-active' : ''} title="Dimensionar peça" onClick={() => setTransformMode('scale')}><Box size={16}/></button>
               <button className={showGrid ? 'tool-active' : ''} title="Mostrar/ocultar grade" onClick={() => setShowGrid(v => !v)}><Grid3X3 size={16}/></button>
               <span className="scale-chip">GRADE · 1 m</span>
             </div>
           </div>
           <Canvas shadows camera={{ position: [7, 5.4, 8], fov: 43 }} dpr={[1, 1.8]}>
-            <Scene pieces={pieces} selectedId={selectedId} setSelectedId={setSelectedId} showGrid={showGrid}/>
+            <Scene pieces={pieces} selectedId={selectedId} setSelectedId={setSelectedId} showGrid={showGrid} transformMode={transformMode} onTransformEnd={commitTransform}/>
           </Canvas>
           <div className="viewport-hint"><MousePointer2 size={14}/> Selecione uma peça para editar · Arraste o fundo para orbitar</div>
           <div className="viewport-coordinates"><span>X / LARGURA</span><span>Y / ALTURA</span><span>Z / PROFUNDIDADE</span></div>
