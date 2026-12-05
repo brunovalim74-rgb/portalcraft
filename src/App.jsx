@@ -123,7 +123,15 @@ export default function App() {
     if (!object) return
     const position = object.position.toArray()
     const rotation = object.rotation.toArray().slice(0, 3)
-    setPieces(current => current.map(piece => piece.id === id ? { ...piece, position, rotation } : piece))
+    const scale = object.scale.toArray()
+    object.scale.set(1, 1, 1)
+    setPieces(current => current.map(piece => piece.id === id ? {
+      ...piece,
+      position,
+      rotation,
+      length: Math.max(0.01, piece.length * scale[1]),
+      diameter: Math.max(0.005, piece.diameter * Math.max(scale[0], scale[2])),
+    } : piece))
   }, [])
 
   const updateSelected = useCallback((key, value) => {
